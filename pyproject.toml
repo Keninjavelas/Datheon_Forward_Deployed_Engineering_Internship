@@ -34,6 +34,12 @@ datheon-bench-ingestion = "benchmarks.bench_ingestion:main"
 where = ["."]
 include = ["src*", "data*", "benchmarks*"]
 
+[tool.setuptools.package-data]
+"src.api" = ["demo_seed.md"]
+
+[tool.vercel]
+entrypoint = "src.api.main:app"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

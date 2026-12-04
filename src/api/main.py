@@ -2,6 +2,8 @@
 
 from contextlib import asynccontextmanager
 import logging
+import os
+from pathlib import Path
 
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -47,6 +49,14 @@ def create_app(
         )
         try:
             pipeline = IngestionPipeline(app.state.qdrant, settings.qdrant_collection, embedder)
+            if os.getenv("VERCEL") and settings.qdrant_url == ":memory:":
+                if app.state.qdrant.count(collection_name=settings.qdrant_collection, exact=True).count == 0:
+                    pipeline.ingest_file(
+                        Path(__file__).with_name("demo_seed.md"),
+                        department="Engineering",
+                        access_tier=1,
+                        source_file="demo_seed.md",
+                    )
             reranker = (
                 CrossEncoderReranker(settings.reranker_model)
                 if settings.reranker_mode == "cross-encoder"

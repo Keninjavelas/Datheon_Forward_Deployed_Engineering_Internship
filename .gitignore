@@ -2,6 +2,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+.vercel/
+build/
+uv.lock
 .env
 *.egg-info/
 data/sample_corpus/

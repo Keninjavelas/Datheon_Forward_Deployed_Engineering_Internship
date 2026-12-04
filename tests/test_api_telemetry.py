@@ -135,3 +135,31 @@ def test_ingest_rag_agent_approval_and_metrics(api_client) -> None:
         "datheon_agent_hitl_total",
     ):
         assert metric in metrics.text
+
+
+def test_vercel_memory_mode_seeds_cold_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    assert Settings(_env_file=None, qdrant_url=":memory:").state_db_path == "/tmp/datheon_state.db"
+    settings = Settings(
+        _env_file=None,
+        qdrant_url=":memory:",
+        state_db_path=str(tmp_path / "vercel-state.db"),
+        jwt_secret="a-unique-long-test-secret-for-vercel-demo",
+    )
+    with TestClient(create_app(settings=settings)) as client:
+        assert client.get("/health/ready").status_code == 200
+        rag = client.post(
+            "/v1/rag/query",
+            json={"question": "What should I verify before confirming a field visit?"},
+            headers=_auth(settings),
+        )
+        assert rag.status_code == 200
+        assert rag.json()["grounded"] is True
+        assert rag.json()["citations"][0]["source_file"] == "Engineering/demo_seed.md"
+        cross_department = client.post(
+            "/v1/rag/query",
+            json={"question": "What should I verify before confirming a field visit?"},
+            headers=_auth(settings, "finance-user", "Finance", 4),
+        )
+        assert cross_department.status_code == 200
+        assert cross_department.json()["grounded"] is False

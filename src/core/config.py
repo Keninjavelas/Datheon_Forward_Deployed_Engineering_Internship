@@ -1,6 +1,7 @@
 """Validated runtime settings."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -17,7 +18,9 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "datheon_documents"
-    state_db_path: str = ":memory:"
+    state_db_path: str = Field(
+        default_factory=lambda: "/tmp/datheon_state.db" if os.getenv("VERCEL") else ":memory:"
+    )
     ingest_root: Path = Path("data/sample_corpus")
     embedding_mode: Literal["mock", "sentence_transformer"] = "mock"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"

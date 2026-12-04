@@ -40,3 +40,18 @@ The 747-chunk corpus measured **1000.66 chunks/s** against Qdrant Server at batc
 `LLM_MODE=mock`, `EMBEDDING_MODE=mock`, and `RERANKER_MODE=mock` keep tests and benchmarks deterministic and free of model downloads. `LLM_MODE=openai` supports an OpenAI-compatible `OPENAI_BASE_URL`; `RERANKER_MODE=cross-encoder` and `EMBEDDING_MODE=sentence_transformer` require the `semantic` dependency extra. For Docker, set `INSTALL_SEMANTIC=1` before building when those modes are needed.
 
 The checked-in Compose configuration is a single-host evaluation stack. It publishes Qdrant and Prometheus ports for local inspection and uses one API replica with SQLite. Restrict those ports and move mutable state to shared services before a multi-replica deployment.
+
+## Vercel demo
+
+`[tool.vercel]` points Vercel's FastAPI builder to `src.api.main:app`. The standard dependencies omit the heavy `sentence-transformers` extra. In the Vercel project's environment variables, set:
+
+```env
+QDRANT_URL=:memory:
+STATE_DB_PATH=/tmp/datheon_state.db
+LLM_MODE=mock
+EMBEDDING_MODE=mock
+RERANKER_MODE=mock
+JWT_SECRET_KEY=replace-with-a-unique-secret-at-least-32-characters-long
+```
+
+On a Vercel cold start, an empty in-memory collection receives a short Engineering tier-1 demo document, so an Engineering bearer token can query `/v1/rag/query` immediately. The mock ERP/CRM state, approvals, and vectors in this configuration are ephemeral and can differ across function instances. Use external Qdrant and a shared database for durable or multi-instance use.

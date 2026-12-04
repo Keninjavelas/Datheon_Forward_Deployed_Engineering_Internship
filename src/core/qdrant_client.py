@@ -11,6 +11,8 @@ def make_client(settings: Settings | None = None, local_path: str | None = None)
     if local_path is not None:
         return QdrantClient(path=local_path)
     settings = settings or get_settings()
+    if settings.qdrant_url == ":memory:":
+        return QdrantClient(":memory:")
     return QdrantClient(url=settings.qdrant_url)
 
 
