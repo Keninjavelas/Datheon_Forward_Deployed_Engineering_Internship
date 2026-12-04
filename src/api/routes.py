@@ -109,6 +109,17 @@ def _ingest_files(root: Path, body: IngestRequest) -> list[Path]:
     return files
 
 
+@router.get("/", include_in_schema=False)
+def root() -> dict[str, str]:
+    return {
+        "service": "Datheon Forward-Deployed Engineering Platform",
+        "status": "operational",
+        "docs": "/docs",
+        "health": "/health/ready",
+        "metrics": "/metrics",
+    }
+
+
 @router.get("/health/live")
 def live() -> dict:
     return {"status": "alive"}
