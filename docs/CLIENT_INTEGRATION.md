@@ -1,4 +1,4 @@
-# Client integration guide
+# Bastion client integration guide
 
 ## Architecture and deployment boundary
 

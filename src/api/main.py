@@ -92,7 +92,7 @@ def create_app(
             if state_store is None:
                 app.state.store.close()
 
-    app = FastAPI(title="Datheon Enterprise AI Platform", lifespan=lifespan)
+    app = FastAPI(title="Bastion — Forward-Deployed AI Control Plane", lifespan=lifespan)
     app.include_router(api_router)
     app.include_router(create_router())
     Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(

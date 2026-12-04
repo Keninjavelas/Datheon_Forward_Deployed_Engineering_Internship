@@ -142,7 +142,7 @@ def test_root_serves_demo_console(api_client) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "Datheon" in response.text
+    assert "Bastion" in response.text
     assert "/v1/rag/query" in response.text
     assert "/" not in client.get("/openapi.json").json()["paths"]
 

@@ -1,4 +1,7 @@
-# Datheon Forward-Deployed AI Platform
+# Bastion Forward-Deployed AI Platform
+
+> This repository is structured for the Forward-Deployed Engineering deliverable
+> (GitHub repository: `Datheon_Forward_Deployed_Engineering_Internship`).
 
 A four-task enterprise AI monorepo: document ingestion, role-scoped RAG, an approval-gated ERP/CRM field agent, and a monitored FastAPI deployment. The default modes run offline without paid model calls.
 

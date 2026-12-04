@@ -1,4 +1,4 @@
-# Datheon benchmark results
+# Bastion benchmark results
 
 Measured on 2026-12-04 on a Windows host (Intel Core i5-1335U, 15.7 GB RAM) using Python 3.11.15 and Docker Compose 2.39.2. The API image uses Python 3.12, Qdrant Server 1.20.3, and `qdrant-client` 1.20.0. These are local development measurements, not a service-level objective.
 
