@@ -3,19 +3,21 @@
 import json
 import time
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.agent.orchestrator import AgentRunResult, ApprovalError
-from src.core.security import AuthenticationError, UserClaims, decode_bearer_token
+from src.core.security import AuthenticationError, UserClaims, create_dev_token, decode_bearer_token
 from src.rag.generator import RAGResponse
 
 router = APIRouter()
 ALLOWED_SUFFIXES = {".pdf", ".csv", ".md", ".markdown"}
+CONSOLE_PATH = Path(__file__).with_name("ui.html")
 
 
 class StrictRequest(BaseModel):
@@ -58,6 +60,20 @@ class RAGQueryRequest(StrictRequest):
 
 class AgentRunRequest(StrictRequest):
     request: str = Field(min_length=1, max_length=2000)
+
+
+class DevTokenRequest(StrictRequest):
+    user_id: str = Field(min_length=1, max_length=64)
+    department: str = Field(min_length=1, max_length=64)
+    clearance_tier: int = Field(ge=1, le=4)
+    expires_minutes: int = Field(default=60, ge=1, le=1440)
+
+
+class DevTokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+    claims: UserClaims
 
 
 class ApprovalRequest(StrictRequest):
@@ -109,15 +125,14 @@ def _ingest_files(root: Path, body: IngestRequest) -> list[Path]:
     return files
 
 
-@router.get("/", include_in_schema=False)
-def root() -> dict[str, str]:
-    return {
-        "service": "Datheon Forward-Deployed Engineering Platform",
-        "status": "operational",
-        "docs": "/docs",
-        "health": "/health/ready",
-        "metrics": "/metrics",
-    }
+@lru_cache(maxsize=1)
+def _console_html() -> str:
+    return CONSOLE_PATH.read_text(encoding="utf-8")
+
+
+@router.get("/", include_in_schema=False, response_class=HTMLResponse)
+def root() -> HTMLResponse:
+    return HTMLResponse(_console_html())
 
 
 @router.get("/health/live")
@@ -139,6 +154,32 @@ def ready(request: Request):
     return JSONResponse(
         status_code=503,
         content={"status": "degraded", "qdrant": "ok" if qdrant_ok else "unavailable", "state_db": "ok" if state_ok else "unavailable"},
+    )
+
+
+@router.post("/v1/dev/token", response_model=DevTokenResponse)
+def dev_token(body: DevTokenRequest, request: Request):
+    settings = request.app.state.settings
+    if settings.llm_mode != "mock" and not settings.dev_mode:
+        raise HTTPException(
+            status_code=403,
+            detail="Dev token minting is disabled unless LLM_MODE=mock or DEV_MODE is enabled",
+        )
+    token = create_dev_token(
+        body.user_id,
+        body.department,
+        body.clearance_tier,
+        expires_minutes=body.expires_minutes,
+        settings=settings,
+    )
+    return DevTokenResponse(
+        access_token=token,
+        expires_in=body.expires_minutes * 60,
+        claims=UserClaims(
+            user_id=body.user_id,
+            department=body.department,
+            clearance_tier=body.clearance_tier,
+        ),
     )
 
 

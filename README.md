@@ -55,3 +55,5 @@ JWT_SECRET_KEY=replace-with-a-unique-secret-at-least-32-characters-long
 ```
 
 On a Vercel cold start, an empty in-memory collection receives a short Engineering tier-1 demo document, so an Engineering bearer token can query `/v1/rag/query` immediately. The mock ERP/CRM state, approvals, and vectors in this configuration are ephemeral and can differ across function instances. Use external Qdrant and a shared database for durable or multi-instance use.
+
+The root URL `/` serves a self-contained demo console (`src/api/ui.html`, no external assets or build step) that mints a scoped token, runs grounded queries, and drives the approval gate end to end. `POST /v1/dev/token` mints that token and answers `403` unless `LLM_MODE=mock` or `DEV_MODE=1`, so it stays off in a deployment that talks to a real model provider.

@@ -137,6 +137,58 @@ def test_ingest_rag_agent_approval_and_metrics(api_client) -> None:
         assert metric in metrics.text
 
 
+def test_root_serves_demo_console(api_client) -> None:
+    client, _, _, _ = api_client
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Datheon" in response.text
+    assert "/v1/rag/query" in response.text
+    assert "/" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_dev_token_mints_usable_claims(api_client) -> None:
+    client, _, _, _ = api_client
+    minted = client.post(
+        "/v1/dev/token",
+        json={"user_id": "field-user", "department": "Engineering", "clearance_tier": 2},
+    )
+    assert minted.status_code == 200
+    body = minted.json()
+    assert body["token_type"] == "bearer"
+    assert body["claims"] == {"user_id": "field-user", "department": "Engineering", "clearance_tier": 2}
+    assert body["expires_in"] == 3600
+    authorized = client.post(
+        "/v1/rag/query",
+        json={"question": "gateway"},
+        headers={"Authorization": f"Bearer {body['access_token']}"},
+    )
+    assert authorized.status_code == 200
+    assert client.post(
+        "/v1/dev/token",
+        json={"user_id": "u", "department": "Engineering", "clearance_tier": 9},
+    ).status_code == 422
+
+
+def test_dev_token_is_gated_outside_mock_and_dev_mode(tmp_path: Path) -> None:
+    base = {
+        "_env_file": None,
+        "llm_mode": "openai",
+        "openai_api_key": "sk-not-used-in-this-test",
+        "qdrant_url": ":memory:",
+        "qdrant_collection": "dev_token_gate_documents",
+        "state_db_path": str(tmp_path / "gate.db"),
+        "jwt_secret": "a-unique-long-test-secret-for-dev-token-gate",
+    }
+    payload = {"user_id": "u", "department": "Engineering", "clearance_tier": 1}
+    with TestClient(create_app(settings=Settings(**base))) as client:
+        blocked = client.post("/v1/dev/token", json=payload)
+        assert blocked.status_code == 403
+        assert "disabled" in blocked.json()["detail"]
+    with TestClient(create_app(settings=Settings(**base, dev_mode=True))) as client:
+        assert client.post("/v1/dev/token", json=payload).status_code == 200
+
+
 def test_vercel_memory_mode_seeds_cold_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERCEL", "1")
     assert Settings(_env_file=None, qdrant_url=":memory:").state_db_path == "/tmp/datheon_state.db"

@@ -63,6 +63,16 @@ python -c "from src.core.security import create_dev_token; print(create_dev_toke
 
 Set the output as `TOKEN` in your shell. In production, issue signed tokens from the client's identity service and rotate the secret through a controlled rollout. A missing, malformed, expired, or invalidly signed token returns HTTP 401. Cross-department actions and unauthorized approvals return HTTP 403.
 
+The same token can be minted over HTTP while the service runs in mock or dev mode:
+
+```bash
+curl -H 'Content-Type: application/json' \
+  -d '{"user_id":"field-user","department":"Engineering","clearance_tier":2}' \
+  http://localhost:8000/v1/dev/token
+```
+
+`POST /v1/dev/token` answers `403` when `LLM_MODE` is not `mock` and `DEV_MODE` is off, so a deployment bound to a real model provider cannot mint identities. It still returns a token with exactly the requested scope, so treat it as a development convenience, not an identity provider. The root URL `/` serves a demo console that uses this endpoint.
+
 ## API examples
 
 All examples use `http://localhost:8000` for the local stack. Replace it with the TLS ingress URL in a VPC.

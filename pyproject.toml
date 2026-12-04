@@ -35,7 +35,7 @@ where = ["."]
 include = ["src*", "data*", "benchmarks*"]
 
 [tool.setuptools.package-data]
-"src.api" = ["demo_seed.md"]
+"src.api" = ["demo_seed.md", "ui.html"]
 
 [tool.vercel]
 entrypoint = "src.api.main:app"
