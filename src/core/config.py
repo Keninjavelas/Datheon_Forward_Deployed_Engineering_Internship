@@ -1,0 +1,27 @@
+"""Validated runtime settings."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    llm_mode: Literal["mock", "openai"] = "mock"
+    openai_api_key: str = ""
+    openai_base_url: str = ""
+    llm_model: str = "gpt-4o-mini"
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "datheon_documents"
+    embedding_mode: Literal["mock", "sentence_transformer"] = "mock"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    jwt_secret: str = Field(default="dev-only-change-me-please")
+    jwt_algorithm: Literal["HS256"] = "HS256"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
