@@ -5,6 +5,7 @@ import math
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
@@ -74,9 +75,16 @@ class IngestionPipeline:
         ensure_collection(client, collection_name, embedder.dimension)
 
     def ingest_file(
-        self, path: Path, department: str, access_tier: int, source_file: str | None = None
+        self,
+        path: Path,
+        department: str,
+        access_tier: int,
+        source_file: str | None = None,
+        document_date: str | None = None,
     ) -> IngestionResult:
         path = Path(path)
+        if document_date is not None:
+            date.fromisoformat(document_date)
         # Namespace the stable source identifier so identical filenames in two
         # departments cannot overwrite each other's Qdrant points.
         source_file = f"{department}/{source_file or path.name}"
@@ -103,6 +111,7 @@ class IngestionPipeline:
                             "document_type": chunk.document_type,
                             "department": chunk.department,
                             "access_tier": chunk.access_tier,
+                            "date": document_date,
                         },
                     )
                 )

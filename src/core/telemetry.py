@@ -11,3 +11,6 @@ LLM_TOKENS_TOTAL = Counter(
 AGENT_HITL_TOTAL = Counter(
     "datheon_agent_hitl_total", "Human approval decisions", ["decision"]
 )
+RAG_GUARDRAIL_TOTAL = Counter(
+    "datheon_rag_guardrail_total", "RAG guardrail refusals", ["reason"]
+)

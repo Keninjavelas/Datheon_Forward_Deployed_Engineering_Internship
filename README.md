@@ -1,8 +1,8 @@
 # Datheon Forward-Deployed AI Platform
 
-An integrated enterprise AI platform under development. Phase 1 provides multi-format document ingestion, deterministic chunk IDs, Qdrant storage, and a reproducible local benchmark.
+An integrated enterprise AI platform under development. Phase 1 provides multi-format document ingestion, deterministic chunk IDs, Qdrant storage, and a reproducible local benchmark. Phase 2 adds signed JWT claims, Qdrant pre-filtered RBAC retrieval, reranking, and verified page citations.
 
-## Phase 1 quickstart
+## Local quickstart
 
 Requires Python 3.11 or newer.
 
@@ -10,11 +10,14 @@ Requires Python 3.11 or newer.
 python -m pip install -e ".[dev]"
 python -m data.generate_sample_corpus
 pytest tests/test_etl_pipeline.py -q
+pytest tests/test_rbac_rag.py -q
 python -m benchmarks.bench_ingestion --output benchmarks/results/ingestion.json
 ```
 
 The corpus generator creates a 120-page PDF, a 24-row CSV, and a three-section Markdown document in `data/sample_corpus/`. The benchmark uses local Qdrant and deterministic mock embeddings, so it needs no external service or API key. For a server deployment, set the values shown in `.env.example`.
 
+Phase 2 runs offline with `LLM_MODE=mock` and `RERANKER_MODE=mock`. To use the local cross-encoder, install `.[semantic]` and set `RERANKER_MODE=cross-encoder`; the first run downloads the model weights. To use an OpenAI-compatible endpoint, set `LLM_MODE=openai`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` (when needed), and `LLM_MODEL`. Set a unique `JWT_SECRET` of at least 32 bytes before issuing tokens. The API endpoints are scheduled for Phase 4.
+
 ## Current status
 
-Phase 1 tests pass. The generated corpus yields 147 source pages or rows and 747 chunks. Tasks 2 through 4 are planned for subsequent phases.
+Phases 1 and 2 pass their tests. The generated corpus yields 147 source pages or rows and 747 chunks. Tasks 3 and 4 are planned for subsequent phases.

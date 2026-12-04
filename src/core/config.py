@@ -18,7 +18,10 @@ class Settings(BaseSettings):
     qdrant_collection: str = "datheon_documents"
     embedding_mode: Literal["mock", "sentence_transformer"] = "mock"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
-    jwt_secret: str = Field(default="dev-only-change-me-please")
+    reranker_mode: Literal["mock", "cross-encoder"] = "mock"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    min_rerank_score: float = Field(default=0.35, ge=0, le=1)
+    jwt_secret: str = Field(default="dev-only-change-me-before-deploying-please", min_length=32)
     jwt_algorithm: Literal["HS256"] = "HS256"
 
 

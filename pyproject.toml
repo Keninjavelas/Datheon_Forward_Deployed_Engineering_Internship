@@ -17,6 +17,7 @@ dependencies = [
   "prometheus-client==0.23.1",
   "httpx==0.28.1",
   "reportlab==5.0.0",
+  "openai==2.24.0",
 ]
 
 [project.optional-dependencies]
