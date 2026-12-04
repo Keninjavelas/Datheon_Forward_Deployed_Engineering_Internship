@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.pytest_cache
+__pycache__
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+data/sample_corpus
+benchmarks/results

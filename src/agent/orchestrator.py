@@ -148,6 +148,8 @@ class AgentOrchestrator:
     def _save(self, result: AgentRunResult) -> AgentRunResult:
         with self._lock:
             self._runs[result.run_id] = result.model_copy(deep=True)
+            approval_id = result.pending_approval.approval_id if result.pending_approval else None
+            self.executor.store.save_agent_run(result.run_id, approval_id, result.model_dump_json())
         return result.model_copy(deep=True)
 
     def _process_action(
@@ -193,8 +195,11 @@ class AgentOrchestrator:
             )
             with self._lock:
                 self._pending[pending.approval_id] = pending.model_copy(deep=True)
-                self._runs[run_id] = result.model_copy(deep=True)
-            AGENT_HITL_TOTAL.labels("requested").inc()
+                self.executor.store.save_pending_approval(
+                    pending.approval_id, run_id, pending.status, pending.model_dump_json()
+                )
+                self._save(result)
+            AGENT_HITL_TOTAL.labels(action.name, "queued").inc()
             return "awaiting_approval", observation, result.model_copy(deep=True)
         execution = self.executor.execute(action.name, arguments.model_dump(), claims)
         for event in execution.events:
@@ -260,8 +265,8 @@ class AgentOrchestrator:
                 )
                 usage = getattr(completion, "usage", None)
                 if usage is not None:
-                    LLM_TOKENS_TOTAL.labels("prompt").inc(getattr(usage, "prompt_tokens", 0) or 0)
-                    LLM_TOKENS_TOTAL.labels("completion").inc(getattr(usage, "completion_tokens", 0) or 0)
+                    LLM_TOKENS_TOTAL.labels(claims.department, "prompt").inc(getattr(usage, "prompt_tokens", 0) or 0)
+                    LLM_TOKENS_TOTAL.labels(claims.department, "completion").inc(getattr(usage, "completion_tokens", 0) or 0)
                 message = completion.choices[0].message
                 tool_calls = message.tool_calls or []
                 if not tool_calls:
@@ -301,12 +306,16 @@ class AgentOrchestrator:
         with self._lock:
             pending = self._pending.get(approval_id)
             if pending is None:
+                stored_pending = self.executor.store.load_pending_approval(approval_id)
+                pending = PendingApproval.model_validate(stored_pending) if stored_pending else None
+            if pending is None:
                 raise ApprovalError(404, "Approval request not found")
             if pending.user_id != claims.user_id or pending.department != claims.department:
                 raise ApprovalError(403, "Approval belongs to another user or department")
             if pending.status != "pending":
                 raise ApprovalError(409, "Approval has already been resolved")
-            run = next((value.model_copy(deep=True) for value in self._runs.values() if value.pending_approval and value.pending_approval.approval_id == approval_id), None)
+            stored_run = self.executor.store.load_agent_run_by_approval(approval_id)
+            run = AgentRunResult.model_validate(stored_run) if stored_run else None
             if run is None:
                 raise ApprovalError(500, "Approval run is missing")
             if not approved:
@@ -315,7 +324,8 @@ class AgentOrchestrator:
                 run.status = "completed"
                 run.final_answer = "Action cancelled by the approver."
                 run.pending_approval = pending.model_copy(deep=True)
-                AGENT_HITL_TOTAL.labels("rejected").inc()
+                self.executor.store.save_pending_approval(approval_id, run.run_id, pending.status, pending.model_dump_json())
+                AGENT_HITL_TOTAL.labels(pending.tool_name, "rejected").inc()
                 return self._save(run)
             execution = self.executor.execute(pending.tool_name, pending.tool_input, claims, allow_sensitive_write=True)
             for event in execution.events:
@@ -325,7 +335,8 @@ class AgentOrchestrator:
                 pending.status = "approved"
                 run.status = "completed"
                 run.final_answer = execution.observation
-                AGENT_HITL_TOTAL.labels("approved").inc()
+                self.executor.store.save_pending_approval(approval_id, run.run_id, pending.status, pending.model_dump_json())
+                AGENT_HITL_TOTAL.labels(pending.tool_name, "approved").inc()
             else:
                 run.status = "failed"
                 run.final_answer = execution.observation

@@ -6,3 +6,6 @@ __pycache__/
 *.egg-info/
 data/sample_corpus/
 benchmarks/results/
+*.db
+*.db-shm
+*.db-wal

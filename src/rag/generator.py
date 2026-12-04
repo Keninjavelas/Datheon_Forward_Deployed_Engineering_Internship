@@ -6,7 +6,7 @@ import re
 from pydantic import BaseModel, Field, ValidationError
 
 from src.core.config import Settings, get_settings
-from src.core.telemetry import RAG_GUARDRAIL_TOTAL, RAG_STAGE_SECONDS
+from src.core.telemetry import GUARDRAIL_TRIGGERS_TOTAL, RAG_STAGE_SECONDS
 from src.rag.retriever import (
     RAGRetriever,
     RetrievalResult,
@@ -59,7 +59,7 @@ def verify_citations(response: RAGResponse, retrieved_chunks: list[RetrievedChun
         ):
             valid.append(citation)
     if not valid:
-        RAG_GUARDRAIL_TOTAL.labels("invalid_citation").inc()
+        GUARDRAIL_TRIGGERS_TOTAL.labels("invalid_citation").inc()
         return _refusal("invalid_citation", response.rewritten_queries)
     return response.model_copy(update={"citations": valid})
 
@@ -72,7 +72,7 @@ class RAGGenerator:
     def generate(self, retrieval: RetrievalResult) -> RAGResponse:
         if not retrieval.chunks or retrieval.abstained:
             return _refusal("rbac_or_low_confidence", retrieval.rewritten_queries)
-        with RAG_STAGE_SECONDS.labels("generate").time():
+        with RAG_STAGE_SECONDS.labels("llm").time():
             if self.settings.llm_mode == "mock":
                 response = self._mock_synthesis(retrieval)
             else:
@@ -113,12 +113,12 @@ class RAGGenerator:
                 {"role": "user", "content": json.dumps({"question": retrieval.query, "context": context})},
             ],
         )
-        _record_usage(completion)
+        _record_usage(completion, retrieval.department)
         try:
             content = completion.choices[0].message.content or ""
             response = RAGResponse.model_validate_json(content)
         except (IndexError, ValidationError, ValueError):
-            RAG_GUARDRAIL_TOTAL.labels("invalid_generation").inc()
+            GUARDRAIL_TRIGGERS_TOTAL.labels("invalid_generation").inc()
             return _refusal("invalid_generation", retrieval.rewritten_queries)
         response.rewritten_queries = retrieval.rewritten_queries
         if not response.grounded:

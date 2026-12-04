@@ -9,7 +9,7 @@ from qdrant_client import QdrantClient, models
 
 from src.core.config import Settings, get_settings
 from src.core.security import UserClaims
-from src.core.telemetry import LLM_TOKENS_TOTAL, RAG_GUARDRAIL_TOTAL, RAG_STAGE_SECONDS
+from src.core.telemetry import GUARDRAIL_TRIGGERS_TOTAL, LLM_TOKENS_TOTAL, RAG_STAGE_SECONDS
 from src.etl.pipeline import Embedder
 
 TOP_K = 20
@@ -37,6 +37,7 @@ class RetrievedChunk(BaseModel):
 
 class RetrievalResult(BaseModel):
     query: str
+    department: str = "unknown"
     rewritten_queries: list[str] = Field(default_factory=list)
     chunks: list[RetrievedChunk] = Field(default_factory=list)
     abstained: bool = False
@@ -66,14 +67,14 @@ def _openai_client(settings: Settings):
     return OpenAI(**arguments)
 
 
-def _record_usage(completion) -> None:
+def _record_usage(completion, department: str = "unknown") -> None:
     usage = getattr(completion, "usage", None)
     if usage is not None:
-        LLM_TOKENS_TOTAL.labels("prompt").inc(getattr(usage, "prompt_tokens", 0) or 0)
-        LLM_TOKENS_TOTAL.labels("completion").inc(getattr(usage, "completion_tokens", 0) or 0)
+        LLM_TOKENS_TOTAL.labels(department, "prompt").inc(getattr(usage, "prompt_tokens", 0) or 0)
+        LLM_TOKENS_TOTAL.labels(department, "completion").inc(getattr(usage, "completion_tokens", 0) or 0)
 
 
-def rewrite_query(query: str, settings: Settings | None = None, llm_client=None) -> str:
+def rewrite_query(query: str, settings: Settings | None = None, llm_client=None, department: str = "unknown") -> str:
     settings = settings or get_settings()
     normalized = " ".join(query.split()).strip()
     if not normalized:
@@ -90,7 +91,7 @@ def rewrite_query(query: str, settings: Settings | None = None, llm_client=None)
             {"role": "user", "content": normalized},
         ],
     )
-    _record_usage(completion)
+    _record_usage(completion, department)
     rewritten = " ".join((completion.choices[0].message.content or "").split()).strip()
     return rewritten[:1000] or normalized
 
@@ -153,7 +154,7 @@ class RAGRetriever:
 
     def retrieve(self, query: str, claims: UserClaims) -> RetrievalResult:
         with RAG_STAGE_SECONDS.labels("rewrite").time():
-            rewritten = rewrite_query(query, self.settings, self.llm_client)
+            rewritten = rewrite_query(query, self.settings, self.llm_client, claims.department)
         query_vector = self.embedder.encode([rewritten])[0]
         if len(query_vector) != self.embedder.dimension:
             raise ValueError("Query embedding dimension mismatch")
@@ -161,7 +162,7 @@ class RAGRetriever:
             models.FieldCondition(key="department", match=models.MatchValue(value=claims.department)),
             models.FieldCondition(key="access_tier", range=models.Range(lte=claims.clearance_tier)),
         ])
-        with RAG_STAGE_SECONDS.labels("retrieve").time():
+        with RAG_STAGE_SECONDS.labels("qdrant").time():
             points = self.client.query_points(
                 collection_name=self.collection_name,
                 query=query_vector,
@@ -191,8 +192,8 @@ class RAGRetriever:
             except (KeyError, TypeError, ValueError):
                 continue
         if not candidates:
-            RAG_GUARDRAIL_TOTAL.labels("no_authorized_match").inc()
-            return RetrievalResult(query=query, rewritten_queries=[rewritten], abstained=True, refusal_reason="rbac_or_low_confidence")
+            GUARDRAIL_TRIGGERS_TOTAL.labels("rbac_empty").inc()
+            return RetrievalResult(query=query, department=claims.department, rewritten_queries=[rewritten], abstained=True, refusal_reason="rbac_or_low_confidence")
         with RAG_STAGE_SECONDS.labels("rerank").time():
             scores = self.reranker.score(query, candidates)
         if len(scores) != len(candidates):
@@ -201,6 +202,6 @@ class RAGRetriever:
             chunk.rerank_score = _calibrate(score)
         best = sorted(candidates, key=lambda chunk: chunk.rerank_score, reverse=True)[:TOP_N]
         if best[0].rerank_score < self.settings.min_rerank_score:
-            RAG_GUARDRAIL_TOTAL.labels("low_confidence").inc()
-            return RetrievalResult(query=query, rewritten_queries=[rewritten], abstained=True, refusal_reason="rbac_or_low_confidence")
-        return RetrievalResult(query=query, rewritten_queries=[rewritten], chunks=best)
+            GUARDRAIL_TRIGGERS_TOTAL.labels("low_confidence").inc()
+            return RetrievalResult(query=query, department=claims.department, rewritten_queries=[rewritten], abstained=True, refusal_reason="rbac_or_low_confidence")
+        return RetrievalResult(query=query, department=claims.department, rewritten_queries=[rewritten], chunks=best)

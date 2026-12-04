@@ -1,6 +1,7 @@
 """Offline ERP/CRM scoping, retries, validation, traces, and approval gates."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -228,3 +229,31 @@ def test_openai_tool_call_still_pauses_before_write(agent_stack) -> None:
     assert run.status == "awaiting_approval"
     assert run.steps[-1].status == "awaiting_approval"
     assert store.get_lead_details("LEAD-ENG-001", claims) == before
+
+
+def test_sqlite_approval_and_erp_state_survive_restart(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "state.db")
+    claims = UserClaims(user_id="eng-user", department="Engineering", clearance_tier=2)
+    first_store = MockERPCRMStore(db_path)
+    assert first_store.journal_mode() == "wal"
+    first_agent = AgentOrchestrator(ToolExecutor(first_store, base_delay=0), Settings(_env_file=None, llm_mode="mock"))
+    pending = first_agent.run_agent(
+        "Update lead LEAD-ENG-001 status to qualified because budget was approved",
+        claims,
+    )
+    approval_id = pending.pending_approval.approval_id
+    assert first_store.get_lead_details("LEAD-ENG-001", claims)["status"] == "new"
+    first_store.close()
+    second_store = MockERPCRMStore(db_path)
+    second_agent = AgentOrchestrator(ToolExecutor(second_store, base_delay=0), Settings(_env_file=None, llm_mode="mock"))
+    resolved = second_agent.resolve_approval(approval_id, claims, approved=True)
+    assert resolved.status == "completed"
+    assert second_store.get_lead_details("LEAD-ENG-001", claims)["status"] == "qualified"
+    second_store.close()
+    third_store = MockERPCRMStore(db_path)
+    assert third_store.get_lead_details("LEAD-ENG-001", claims)["status"] == "qualified"
+    third_agent = AgentOrchestrator(ToolExecutor(third_store, base_delay=0), Settings(_env_file=None, llm_mode="mock"))
+    with pytest.raises(ApprovalError) as duplicate:
+        third_agent.resolve_approval(approval_id, claims, approved=True)
+    assert duplicate.value.status_code == 409
+    third_store.close()

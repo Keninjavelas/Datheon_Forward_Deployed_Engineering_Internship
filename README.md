@@ -1,26 +1,42 @@
 # Datheon Forward-Deployed AI Platform
 
-An integrated enterprise AI platform under development. Phase 1 provides multi-format document ingestion, deterministic chunk IDs, Qdrant storage, and a reproducible local benchmark. Phase 2 adds signed JWT claims, Qdrant pre-filtered RBAC retrieval, reranking, and verified page citations. Phase 3 adds an ERP/CRM field agent with typed tools, retries, execution traces, and human approval for writes.
+A four-task enterprise AI monorepo: document ingestion, role-scoped RAG, an approval-gated ERP/CRM field agent, and a monitored FastAPI deployment. The default modes run offline without paid model calls.
 
-## Local quickstart
+## Task map
 
-Requires Python 3.11 or newer.
+| Assignment | Implementation | Evidence |
+| --- | --- | --- |
+| Task 1 — ingestion and vector ETL | `src/etl/`, `data/generate_sample_corpus.py`, `benchmarks/bench_ingestion.py` | PDF, CSV, Markdown parsing; page-aware chunks; UUID5 upserts; local and server measurements |
+| Task 2 — multi-tenant RAG | `src/rag/`, `src/core/security.py` | Signed JWT claims; Qdrant department and clearance pre-filters; 20-to-5 reranking; source-page and quote verification |
+| Task 3 — ERP/CRM field agent | `src/agent/` | SQLite-backed mock entities; typed read and write tools; retries; structured traces; owner-bound human approval |
+| Task 4 — deployment and telemetry | `src/api/`, `Dockerfile`, `docker-compose.yml`, `deploy/prometheus.yml`, `benchmarks/load_test.py` | Health probes, Prometheus metrics, non-root containers, concurrency benchmark |
+
+## Run locally
+
+Requires Python 3.11+ and Docker Compose for the three-service stack.
 
 ```bash
 python -m pip install -e ".[dev]"
+pytest -q
 python -m data.generate_sample_corpus
-pytest tests/test_etl_pipeline.py -q
-pytest tests/test_rbac_rag.py -q
-pytest tests/test_agent_hitl.py -q
-python -m benchmarks.bench_ingestion --output benchmarks/results/ingestion.json
+cp .env.example .env
+# Replace JWT_SECRET_KEY in .env with a unique 32+ byte random value.
+docker compose up -d --build
+curl -f http://localhost:8000/health/ready
 ```
 
-The corpus generator creates a 120-page PDF, a 24-row CSV, and a three-section Markdown document in `data/sample_corpus/`. The benchmark uses local Qdrant and deterministic mock embeddings, so it needs no external service or API key. For a server deployment, set the values shown in `.env.example`.
+`.env` and generated corpus data are ignored by Git. The stack exposes the API on port 8000, Qdrant on 6333, and Prometheus on 9090. The API container runs as UID 10001, Qdrant uses its unprivileged image, and ERP/CRM plus approval records persist in SQLite WAL mode on a named volume. For a VPC deployment, follow [docs/CLIENT_INTEGRATION.md](docs/CLIENT_INTEGRATION.md).
 
-Phase 2 runs offline with `LLM_MODE=mock` and `RERANKER_MODE=mock`. To use the local cross-encoder, install `.[semantic]` and set `RERANKER_MODE=cross-encoder`; the first run downloads the model weights. To use an OpenAI-compatible endpoint, set `LLM_MODE=openai`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` (when needed), and `LLM_MODEL`. Set a unique `JWT_SECRET` of at least 32 bytes before issuing tokens. The main API app and route wiring are scheduled for Phase 4.
+Create a local bearer token with `src.core.security.create_dev_token(user_id, department, clearance_tier)`. Ingest the mounted sample corpus using `POST /v1/ingest` with `{"directory":".","access_tier":1}`, then call `POST /v1/rag/query` with `{"question":"Verify customer record inventory and ticket status"}`. The agent uses `POST /v1/agent/run`; sensitive writes return an `approval_id` for `POST /v1/agent/approve/{approval_id}`. The mock ERP router serves authenticated reads under `/v1/mock-erp/*`.
 
-Phase 3's mock ERP/CRM data and approval records are held in process memory for deterministic local runs. The `/v1/mock-erp/*` router exposes scoped reads; all writes go through the agent approval flow. Durable shared state and API wiring belong to Phase 4.
+## Verification and measured performance
 
-## Current status
+`pytest -q` passed **26 tests** across ETL, RBAC RAG, agent approvals, and API telemetry. The only local-test warning comes from embedded Qdrant, which does not activate payload indexes. Live Qdrant Server reported `department` as a tenant keyword index and `access_tier` as an integer lookup/range index. `/health/ready` returned 200, Prometheus reported its API target `up`, and an approval completed after an API container restart.
 
-Phases 1 through 3 pass their tests. The generated corpus yields 147 source pages or rows and 747 chunks. Task 4 is planned for the next phase.
+The 747-chunk corpus measured **1000.66 chunks/s** against Qdrant Server at batch size 32. A mixed 100-request API load at concurrency 50 measured **224.07 ms p50**, **407.30 ms p95**, **435.98 ms p99**, and **0% errors** using mock inference on localhost. Embedded local ingestion showed high variance at batch size 128; see the full method and results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+## Runtime modes and limits
+
+`LLM_MODE=mock`, `EMBEDDING_MODE=mock`, and `RERANKER_MODE=mock` keep tests and benchmarks deterministic and free of model downloads. `LLM_MODE=openai` supports an OpenAI-compatible `OPENAI_BASE_URL`; `RERANKER_MODE=cross-encoder` and `EMBEDDING_MODE=sentence_transformer` require the `semantic` dependency extra. For Docker, set `INSTALL_SEMANTIC=1` before building when those modes are needed.
+
+The checked-in Compose configuration is a single-host evaluation stack. It publishes Qdrant and Prometheus ports for local inspection and uses one API replica with SQLite. Restrict those ports and move mutable state to shared services before a multi-replica deployment.
